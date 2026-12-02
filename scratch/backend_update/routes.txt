@@ -1,0 +1,7 @@
+use App\Http\Controllers\Api\DashboardController as ApiDashboardController;
+use App\Http\Controllers\Api\FormHabitController as ApiFormHabitController;
+
+// Tambahkan rute ini di dalam grup middleware auth:sanctum di routes/api.php
+Route::get('/dashboard', [ApiDashboardController::class, 'index']);
+Route::get('/form-habit', [ApiFormHabitController::class, 'index']);
+Route::post('/form-habit', [ApiFormHabitController::class, 'store']);
