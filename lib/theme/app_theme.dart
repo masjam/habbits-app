@@ -85,6 +85,10 @@ class AppThemeTokens extends ThemeExtension<AppThemeTokens> {
   final Color primaryDark;
   final Color primarySoft;
 
+  Color get success => const Color(0xFF16A34A);
+  Color get warning => const Color(0xFFD97706);
+  Color get danger => const Color(0xFFDC2626);
+
   static AppThemeTokens of(BuildContext context) {
     return Theme.of(context).extension<AppThemeTokens>() ??
         AppTheme.tokensFor(AppColorTheme.teal, Theme.of(context).brightness == Brightness.dark);
@@ -313,7 +317,7 @@ class AppTheme {
         primary: tokens.primary,
         surface: tokens.bgSurface,
       ),
-      textTheme: GoogleFonts.interTextTheme(baseText).apply(
+      textTheme: GoogleFonts.instrumentSansTextTheme(baseText).apply(
         bodyColor: tokens.textPrimary,
         displayColor: tokens.textPrimary,
       ),
@@ -323,17 +327,18 @@ class AppTheme {
         elevation: 0,
         scrolledUnderElevation: 0,
         centerTitle: false,
-        titleTextStyle: GoogleFonts.inter(
+        titleTextStyle: GoogleFonts.instrumentSans(
           fontSize: 18,
           fontWeight: FontWeight.w700,
           color: tokens.textPrimary,
         ),
       ),
+      iconTheme: IconThemeData(size: 20, color: tokens.textSecondary),
       cardTheme: CardTheme(
         color: tokens.bgSurface,
         elevation: 0,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(12),
           side: BorderSide(color: tokens.borderSubtle),
         ),
       ),
@@ -361,7 +366,7 @@ class AppTheme {
           foregroundColor: isDark ? const Color(0xFF001E1A) : Colors.white,
           elevation: 0,
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-          textStyle: GoogleFonts.inter(fontWeight: FontWeight.w600, fontSize: 15),
+          textStyle: GoogleFonts.instrumentSans(fontWeight: FontWeight.w600, fontSize: 14.5),
         ),
       ),
       extensions: [tokens],

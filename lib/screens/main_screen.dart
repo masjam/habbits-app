@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../main.dart';
 import '../models/user.dart';
@@ -16,16 +17,39 @@ class MainScreen extends StatefulWidget {
   State<MainScreen> createState() => _MainScreenState();
 }
 
-class _MainScreenState extends State<MainScreen> {
+class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
   final _apiService = ApiService();
   int _selectedIndex = 0;
   int _unreadCount = 0;
   User? _user;
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
     _loadShellData();
+    _pollTimer = Timer.periodic(const Duration(seconds: 45), (_) => _refreshUnreadCount());
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _pollTimer?.cancel();
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.resumed) {
+      _refreshUnreadCount();
+    }
+  }
+
+  Future<void> _refreshUnreadCount() async {
+    final count = await _apiService.getUnreadNotificationCount();
+    if (!mounted || count == _unreadCount) return;
+    setState(() => _unreadCount = count);
   }
 
   Future<void> _loadShellData() async {
@@ -57,12 +81,12 @@ class _MainScreenState extends State<MainScreen> {
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(7),
+              padding: const EdgeInsets.all(6),
               decoration: BoxDecoration(
                 color: tokens.primarySoft,
-                borderRadius: BorderRadius.circular(10),
+                borderRadius: BorderRadius.circular(9),
               ),
-              child: Icon(Icons.verified_user_rounded, size: 20, color: tokens.primary),
+              child: Icon(Icons.verified_user_rounded, size: 18, color: tokens.primary),
             ),
             const SizedBox(width: 10),
             Column(
@@ -78,7 +102,9 @@ class _MainScreenState extends State<MainScreen> {
                 ),
                 if (_user != null)
                   Text(
-                    _user!.divisi ?? 'Pegawai',
+                    (_user!.divisi != null && _user!.divisi!.isNotEmpty)
+                        ? _user!.divisi!
+                        : _user!.primaryRoleLabel,
                     style: TextStyle(fontSize: 11, color: tokens.textMuted),
                   ),
               ],
@@ -148,6 +174,9 @@ class _MainScreenState extends State<MainScreen> {
           backgroundColor: tokens.bgSurface,
           selectedItemColor: tokens.primary,
           unselectedItemColor: tokens.textMuted,
+          iconSize: 20,
+          selectedFontSize: 11.5,
+          unselectedFontSize: 11,
           showUnselectedLabels: true,
           elevation: 0,
           type: BottomNavigationBarType.fixed,

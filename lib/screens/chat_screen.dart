@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
@@ -176,15 +177,20 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
   bool _loading = true;
   bool _sending = false;
   List<dynamic> _messages = [];
+  Timer? _pollTimer;
 
   @override
   void initState() {
     super.initState();
-    _load();
+    _load(markRead: true);
+    _pollTimer = Timer.periodic(const Duration(seconds: 6), (_) => _load());
   }
 
-  Future<void> _load() async {
+  Future<void> _load({bool markRead = false}) async {
     final res = await _api.getChatMessages(widget.conversationId);
+    if (markRead) {
+      await _api.markChatRead(widget.conversationId);
+    }
     if (!mounted) return;
     setState(() {
       _messages = (res?['messages'] as List?) ?? [];
@@ -207,6 +213,7 @@ class _ChatRoomScreenState extends State<ChatRoomScreen> {
 
   @override
   void dispose() {
+    _pollTimer?.cancel();
     _msgCtrl.dispose();
     super.dispose();
   }

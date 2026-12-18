@@ -4,7 +4,9 @@ import '../theme/app_theme.dart';
 import 'main_screen.dart';
 
 class LoginScreen extends StatefulWidget {
-  const LoginScreen({super.key});
+  const LoginScreen({super.key, this.isAddingAccount = false});
+
+  final bool isAddingAccount;
 
   @override
   State<LoginScreen> createState() => _LoginScreenState();
@@ -43,8 +45,9 @@ class _LoginScreenState extends State<LoginScreen> {
     });
 
     if (result['success'] == true) {
-      Navigator.of(context).pushReplacement(
+      Navigator.of(context).pushAndRemoveUntil(
         MaterialPageRoute(builder: (_) => const MainScreen()),
+        (route) => false,
       );
     } else {
       setState(() {
@@ -66,6 +69,9 @@ class _LoginScreenState extends State<LoginScreen> {
 
     return Scaffold(
       backgroundColor: tokens.bgBase,
+      appBar: widget.isAddingAccount
+          ? AppBar(title: const Text('Tambah Akun'))
+          : null,
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(

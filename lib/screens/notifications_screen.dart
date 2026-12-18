@@ -1,9 +1,16 @@
 import 'package:flutter/material.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_badge.dart';
+import '../widgets/app_card.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_skeleton.dart';
+import '../widgets/app_toast.dart';
 
 class NotificationsScreen extends StatefulWidget {
-  const NotificationsScreen({super.key});
+  const NotificationsScreen({super.key, this.openBroadcastOnStart = false});
+
+  final bool openBroadcastOnStart;
 
   @override
   State<NotificationsScreen> createState() => _NotificationsScreenState();
@@ -19,6 +26,9 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   void initState() {
     super.initState();
     _load();
+    if (widget.openBroadcastOnStart) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _showBroadcastDialog());
+    }
   }
 
   Future<void> _load() async {
@@ -41,10 +51,44 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
   Future<void> _markAllRead() async {
     final res = await _api.markAllNotificationsRead();
     if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text(res['message'] ?? 'Semua notifikasi ditandai dibaca.')),
-    );
+    AppToast.show(context, (res['message'] ?? 'Semua notifikasi ditandai dibaca.').toString(), isSuccess: true);
     _load();
+  }
+
+  Future<void> _showBroadcastDialog() async {
+    final titleCtrl = TextEditingController();
+    final bodyCtrl = TextEditingController();
+    await showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Buat Pengumuman'),
+        content: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            TextField(controller: titleCtrl, decoration: const InputDecoration(labelText: 'Judul Pengumuman')),
+            const SizedBox(height: 10),
+            TextField(controller: bodyCtrl, maxLines: 3, decoration: const InputDecoration(labelText: 'Isi Pengumuman')),
+          ],
+        ),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx), child: const Text('Batal')),
+          ElevatedButton(
+            onPressed: () async {
+              final title = titleCtrl.text.trim();
+              final body = bodyCtrl.text.trim();
+              if (title.isEmpty || body.isEmpty) return;
+              Navigator.pop(ctx);
+              final res = await _api.sendBroadcastAnnouncement(title, body);
+              if (!mounted) return;
+              final ok = res['success'] == true;
+              AppToast.show(context, (res['message'] ?? 'Pengumuman dikirim.').toString(), isSuccess: ok, isError: !ok);
+              if (ok) _load();
+            },
+            child: const Text('Kirim'),
+          ),
+        ],
+      ),
+    );
   }
 
   @override
@@ -59,23 +103,35 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
           if (_unreadCount > 0)
             TextButton.icon(
               onPressed: _markAllRead,
-              icon: Icon(Icons.done_all, size: 18, color: tokens.primary),
-              label: Text('Baca Semua', style: TextStyle(color: tokens.primary)),
+              icon: Icon(Icons.done_all, size: 17, color: tokens.primary),
+              label: Text('Baca Semua', style: TextStyle(color: tokens.primary, fontSize: 12.5)),
             ),
         ],
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.primary))
+          ? ListView(
+              padding: const EdgeInsets.all(14),
+              children: const [
+                AppSkeletonCard(lines: 2),
+                SizedBox(height: 10),
+                AppSkeletonCard(lines: 2),
+              ],
+            )
           : _items.isEmpty
-              ? Center(
-                  child: Text('Belum ada notifikasi.', style: TextStyle(color: tokens.textMuted)),
+              ? AppEmptyState(
+                  title: 'Belum Ada Notifikasi',
+                  message: 'Notifikasi dan pengumuman instansi akan muncul di sini.',
+                  icon: Icons.notifications_none_rounded,
+                  actionLabel: 'Muat Ulang',
+                  onAction: _load,
                 )
               : RefreshIndicator(
                   onRefresh: _load,
                   color: tokens.primary,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.all(16),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.all(14),
                     itemCount: _items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final n = _items[index] as Map<String, dynamic>;
                       final isUnread = n['read_at'] == null;
@@ -83,43 +139,50 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
                       final title = payload['title']?.toString() ?? 'Notifikasi';
                       final body = payload['message']?.toString() ?? payload['body']?.toString() ?? '';
 
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        decoration: BoxDecoration(
-                          color: isUnread ? tokens.primarySoft : tokens.bgSurface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: isUnread ? tokens.primary.withOpacity(0.35) : tokens.borderSubtle),
-                        ),
-                        child: ListTile(
-                          onTap: isUnread ? () => _markRead(n['id'].toString()) : null,
-                          leading: CircleAvatar(
-                            backgroundColor: isUnread ? tokens.primary : tokens.bgSurface2,
-                            child: Icon(
-                              isUnread ? Icons.mark_email_unread_outlined : Icons.notifications_none,
-                              color: isUnread ? Colors.white : tokens.textMuted,
-                              size: 20,
+                      return AppCard(
+                        color: isUnread ? tokens.primarySoft : tokens.bgSurface,
+                        borderColor: isUnread ? tokens.primary.withOpacity(0.35) : tokens.borderSubtle,
+                        onTap: isUnread ? () => _markRead(n['id'].toString()) : null,
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            CircleAvatar(
+                              radius: 17,
+                              backgroundColor: isUnread ? tokens.primary : tokens.bgCardSubtle,
+                              child: Icon(
+                                isUnread ? Icons.mark_email_unread_outlined : Icons.notifications_none,
+                                color: isUnread ? Colors.white : tokens.textMuted,
+                                size: 17,
+                              ),
                             ),
-                          ),
-                          title: Text(
-                            title,
-                            style: TextStyle(
-                              fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
-                              color: tokens.textPrimary,
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Row(
+                                    children: [
+                                      Expanded(
+                                        child: Text(
+                                          title,
+                                          style: TextStyle(
+                                            fontWeight: isUnread ? FontWeight.w700 : FontWeight.w600,
+                                            fontSize: 13,
+                                            color: tokens.textPrimary,
+                                          ),
+                                        ),
+                                      ),
+                                      if (isUnread) const AppBadge('Baru', variant: AppBadgeVariant.primary),
+                                    ],
+                                  ),
+                                  if (body.isNotEmpty) ...[
+                                    const SizedBox(height: 3),
+                                    Text(body, style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
+                                  ],
+                                ],
+                              ),
                             ),
-                          ),
-                          subtitle: body.isNotEmpty
-                              ? Padding(
-                                  padding: const EdgeInsets.only(top: 4),
-                                  child: Text(body, style: TextStyle(fontSize: 13, color: tokens.textSecondary)),
-                                )
-                              : null,
-                          trailing: isUnread
-                              ? Container(
-                                  width: 9,
-                                  height: 9,
-                                  decoration: BoxDecoration(color: tokens.primary, shape: BoxShape.circle),
-                                )
-                              : null,
+                          ],
                         ),
                       );
                     },

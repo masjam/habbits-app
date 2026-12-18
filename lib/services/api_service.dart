@@ -5,9 +5,15 @@ import '../models/user.dart';
 import '../models/habit.dart';
 import '../models/dashboard_data.dart';
 
+enum SessionStatus { unauthenticated, valid, unauthorized, offline }
+
 class ApiService {
-  static const String baseUrl = 'https://habits.sdam.sch.id/api';
+  static const String baseUrl = String.fromEnvironment(
+    'API_BASE_URL',
+    defaultValue: 'http://habit.test/api',
+  );
   static const String _tokenKey = 'auth_token';
+  static const String _accountsKey = 'saved_accounts';
 
   Future<String?> getToken() async {
     final prefs = await SharedPreferences.getInstance();
@@ -24,6 +30,77 @@ class ApiService {
     await prefs.remove(_tokenKey);
   }
 
+  Future<List<Map<String, dynamic>>> getSavedAccounts() async {
+    final prefs = await SharedPreferences.getInstance();
+    final raw = prefs.getString(_accountsKey);
+    if (raw == null || raw.isEmpty) return [];
+    try {
+      final list = jsonDecode(raw) as List;
+      return list.whereType<Map>().map((e) => Map<String, dynamic>.from(e)).toList();
+    } catch (_) {
+      return [];
+    }
+  }
+
+  Future<void> _upsertSavedAccount(Map<String, dynamic> userJson, String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    final accounts = await getSavedAccounts();
+    final email = (userJson['email'] ?? '').toString();
+    final entry = {
+      'id': userJson['id'],
+      'name': userJson['name'] ?? '',
+      'email': email,
+      'divisi': userJson['divisi'] ?? '',
+      'token': token,
+    };
+    accounts.removeWhere((a) => (a['email'] ?? '').toString() == email && email.isNotEmpty);
+    accounts.insert(0, entry);
+    await prefs.setString(_accountsKey, jsonEncode(accounts));
+  }
+
+  Future<void> switchAccount(String token) async {
+    await saveToken(token);
+  }
+
+  Future<void> _removeSavedAccountByToken(String token) async {
+    final prefs = await SharedPreferences.getInstance();
+    final accounts = await getSavedAccounts();
+    accounts.removeWhere((a) => a['token'] == token);
+    await prefs.setString(_accountsKey, jsonEncode(accounts));
+  }
+
+  Future<SessionStatus> verifySession() async {
+    final token = await getToken();
+    if (token == null || token.isEmpty) return SessionStatus.unauthenticated;
+    try {
+      final response = await http.get(
+        Uri.parse('$baseUrl/user'),
+        headers: {
+          'Accept': 'application/json',
+          'Authorization': 'Bearer $token',
+        },
+      );
+      if (response.statusCode == 200) {
+        final data = jsonDecode(response.body);
+        final userMap = data is Map<String, dynamic> && data['data'] is Map<String, dynamic>
+            ? data['data'] as Map<String, dynamic>
+            : (data is Map<String, dynamic> ? data : null);
+        if (userMap != null) {
+          await _upsertSavedAccount(userMap, token);
+        }
+        return SessionStatus.valid;
+      }
+      if (response.statusCode == 401 || response.statusCode == 403) {
+        await _removeSavedAccountByToken(token);
+        await removeToken();
+        return SessionStatus.unauthorized;
+      }
+      return SessionStatus.offline;
+    } catch (_) {
+      return SessionStatus.offline;
+    }
+  }
+
   Future<Map<String, dynamic>> login(String email, String password) async {
     try {
       final response = await http.post(
@@ -36,7 +113,11 @@ class ApiService {
 
       if (response.statusCode == 200 && data['success'] == true) {
         if (data['data'] != null && data['data']['token'] != null) {
-          await saveToken(data['data']['token']);
+          final token = data['data']['token'].toString();
+          await saveToken(token);
+          if (data['data']['user'] is Map<String, dynamic>) {
+            await _upsertSavedAccount(data['data']['user'] as Map<String, dynamic>, token);
+          }
           return {'success': true, 'message': data['message'] ?? 'Login successful'};
         }
       }
@@ -79,7 +160,7 @@ class ApiService {
     if (token == null) return true;
 
     try {
-      final response = await http.post(
+      await http.post(
         Uri.parse('$baseUrl/logout'),
         headers: {
           'Content-Type': 'application/json',
@@ -87,15 +168,13 @@ class ApiService {
           'Authorization': 'Bearer $token',
         },
       );
-
-      if (response.statusCode == 200) {
-        await removeToken();
-        return true;
-      }
-      return false;
-    } catch (e) {
-      return false;
+    } catch (_) {
+      // Tetap hapus token lokal meskipun server tidak terjangkau.
+    } finally {
+      await _removeSavedAccountByToken(token);
+      await removeToken();
     }
+    return true;
   }
 
   Future<List<Habit>> getHabits() async {
@@ -320,13 +399,14 @@ class ApiService {
     }
   }
 
-  Future<List<dynamic>> getHistory() async {
+  Future<List<dynamic>> getHistory({String? month}) async {
     final token = await getToken();
     if (token == null) return [];
 
     try {
+      final query = month != null && month.isNotEmpty ? '?month=$month' : '';
       final response = await http.get(
-        Uri.parse('$baseUrl/history'),
+        Uri.parse('$baseUrl/history$query'),
         headers: {
           'Accept': 'application/json',
           'Authorization': 'Bearer $token',
@@ -548,6 +628,9 @@ class ApiService {
       _getJson('/chat/$conversationId/messages${afterId != null ? '?after_id=$afterId' : ''}');
 
   Future<Map<String, dynamic>> startDirectChat(int targetUserId) => _postJson('/chat/direct/$targetUserId');
+  Future<Map<String, dynamic>> markChatRead(int conversationId) => _postJson('/chat/$conversationId/read');
+  Future<Map<String, dynamic>> sendBroadcastAnnouncement(String title, String body) =>
+      _postJson('/push-subscriptions/broadcast', {'title': title, 'body': body});
 
   Future<Map<String, dynamic>> sendChatMessage(int conversationId, String message) async {
     final token = await getToken();
@@ -603,18 +686,41 @@ class ApiService {
     }
   }
 
+  Future<Map<String, dynamic>> _deleteJson(String path) async {
+    final token = await getToken();
+    if (token == null) return {'success': false, 'message': 'Belum login'};
+    try {
+      final response = await http.delete(
+        Uri.parse('$baseUrl$path'),
+        headers: {'Accept': 'application/json', 'Authorization': 'Bearer $token'},
+      );
+      final res = jsonDecode(response.body) as Map<String, dynamic>;
+      return {
+        'success': response.statusCode >= 200 && response.statusCode < 300 && res['success'] == true,
+        'message': res['message'] ?? 'Operasi selesai',
+        'data': res['data'],
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
   // Jurnal Harian Guru & KPI
   Future<Map<String, dynamic>?> getTeacherJournals({int page = 1}) => _getJson('/teacher-journals?page=$page');
   Future<Map<String, dynamic>> createTeacherJournal(Map<String, dynamic> payload) =>
       _postJson('/teacher-journals', payload);
+  Future<Map<String, dynamic>> deleteTeacherJournal(int id) => _deleteJson('/teacher-journals/$id');
 
   Future<Map<String, dynamic>?> getMyKpi() => _getJson('/performance-evaluations');
+  Future<Map<String, dynamic>?> getAssignedKpi() => _getJson('/performance-evaluations/assigned');
 
   // E-Filing (Arsip Kepegawaian)
   Future<Map<String, dynamic>?> getEmployeeDocuments() => _getJson('/employee-documents');
+  Future<Map<String, dynamic>> deleteEmployeeDocument(int id) => _deleteJson('/employee-documents/$id');
 
   // Administrasi Guru
   Future<Map<String, dynamic>?> getTeacherAdministrations() => _getJson('/administrasi-guru');
+  Future<Map<String, dynamic>> deleteTeacherAdministration(int id) => _deleteJson('/administrasi-guru/$id');
 
   // Notulen Rapat
   Future<Map<String, dynamic>?> getNotulen({String? search}) =>
@@ -660,10 +766,18 @@ class ApiService {
   // Unit & Manajemen (Tata Usaha, Koperasi, Review Adm., Admin)
   Future<Map<String, dynamic>?> getTuSuratMasuk() => _getJson('/tata-usaha/surat-masuk');
   Future<Map<String, dynamic>?> getTuSuratKeluar() => _getJson('/tata-usaha/surat-keluar');
+  Future<Map<String, dynamic>> approveTuSuratKeluar(int id) => _postJson('/tata-usaha/surat-keluar/$id/approve');
+  Future<Map<String, dynamic>> deleteTuSuratMasuk(int id) => _deleteJson('/tata-usaha/surat-masuk/$id');
+  Future<Map<String, dynamic>> deleteTuSuratKeluar(int id) => _deleteJson('/tata-usaha/surat-keluar/$id');
   Future<Map<String, dynamic>?> getTuDisposisi() => _getJson('/tata-usaha/disposisi');
   Future<Map<String, dynamic>?> getKoperasiDashboard() => _getJson('/koperasi/dashboard');
   Future<Map<String, dynamic>?> getKoperasiPos() => _getJson('/koperasi/pos');
   Future<Map<String, dynamic>?> getKoperasiBon() => _getJson('/koperasi/bon');
+  Future<Map<String, dynamic>?> getKoperasiProducts() => _getJson('/koperasi/products');
+  Future<Map<String, dynamic>?> getKoperasiMembers() => _getJson('/koperasi/members');
+  Future<Map<String, dynamic>> redeemKoperasiVoucher(String code) =>
+      _postJson('/koperasi/pos/redeem', {'voucher_code': code});
+  Future<Map<String, dynamic>> payKoperasiBon(int transactionId) => _postJson('/koperasi/bon/$transactionId/pay');
   Future<Map<String, dynamic>?> getAdminTeacherAdministrations() => _getJson('/admin/teacher-administrations');
   Future<Map<String, dynamic>> verifyTeacherAdministration(int id, String status, {String? notes}) =>
       _postJson('/admin/teacher-administrations/$id/verify', {
@@ -672,5 +786,73 @@ class ApiService {
       });
   Future<Map<String, dynamic>?> getAdminLaporan() => _getJson('/admin/laporan');
   Future<Map<String, dynamic>?> getAdminPresensi() => _getJson('/admin/presensi');
+  Future<Map<String, dynamic>?> getMenu() => _getJson('/menu');
+
   Future<Map<String, dynamic>?> getAdminUsers() => _getJson('/admin/users');
+
+  // Helper generik untuk modul-modul lanjutan
+  Future<Map<String, dynamic>?> getJson(String path) => _getJson(path);
+  Future<Map<String, dynamic>> postJson(String path, [Map<String, dynamic>? body]) => _postJson(path, body);
+  Future<Map<String, dynamic>> deleteJson(String path) => _deleteJson(path);
+  Future<Map<String, dynamic>> revertVoucherFromRfid(int voucherId) =>
+      _postJson('/habit/vouchers/$voucherId/revert-rfid');
+
+  Future<Map<String, dynamic>> putJson(String path, [Map<String, dynamic>? body]) =>
+      _sendJson('PUT', path, body);
+
+  Future<Map<String, dynamic>> patchJson(String path, [Map<String, dynamic>? body]) =>
+      _sendJson('PATCH', path, body);
+
+  Future<Map<String, dynamic>> _sendJson(String method, String path, [Map<String, dynamic>? body]) async {
+    final token = await getToken();
+    if (token == null) return {'success': false, 'message': 'Belum login'};
+    try {
+      final uri = Uri.parse('$baseUrl$path');
+      final headers = {
+        'Content-Type': 'application/json',
+        'Accept': 'application/json',
+        'Authorization': 'Bearer $token',
+      };
+      final encoded = body != null ? jsonEncode(body) : null;
+      final response = method == 'PUT'
+          ? await http.put(uri, headers: headers, body: encoded)
+          : await http.patch(uri, headers: headers, body: encoded);
+      final res = jsonDecode(response.body) as Map<String, dynamic>;
+      return {
+        'success': response.statusCode >= 200 && response.statusCode < 300 && (res['success'] ?? true) == true,
+        'message': res['message'] ?? 'Operasi selesai.',
+        'data': res['data'],
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
+
+  Future<Map<String, dynamic>> postMultipart(
+    String path, {
+    Map<String, String> fields = const {},
+    String? fileField,
+    String? filePath,
+  }) async {
+    final token = await getToken();
+    if (token == null) return {'success': false, 'message': 'Belum login'};
+    try {
+      final req = http.MultipartRequest('POST', Uri.parse('$baseUrl$path'));
+      req.headers.addAll({'Accept': 'application/json', 'Authorization': 'Bearer $token'});
+      req.fields.addAll(fields);
+      if (fileField != null && filePath != null && filePath.isNotEmpty) {
+        req.files.add(await http.MultipartFile.fromPath(fileField, filePath));
+      }
+      final streamed = await req.send();
+      final body = await streamed.stream.bytesToString();
+      final res = jsonDecode(body) as Map<String, dynamic>;
+      return {
+        'success': streamed.statusCode >= 200 && streamed.statusCode < 300 && (res['success'] ?? true) == true,
+        'message': res['message'] ?? 'Operasi selesai.',
+        'data': res['data'],
+      };
+    } catch (e) {
+      return {'success': false, 'message': 'Error: $e'};
+    }
+  }
 }

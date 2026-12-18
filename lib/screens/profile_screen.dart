@@ -1,10 +1,13 @@
 import 'package:flutter/material.dart';
+import '../main.dart';
 import '../models/user.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
 import 'edit_profile_screen.dart';
 import 'haid_history_screen.dart';
 import 'login_screen.dart';
+import 'main_screen.dart';
 
 class ProfileScreen extends StatefulWidget {
   const ProfileScreen({super.key});
@@ -122,6 +125,95 @@ class _ProfileScreenState extends State<ProfileScreen> {
                   : const Text('Simpan'),
             ),
           ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _showAccountSwitcher() async {
+    final tokens = AppThemeTokens.of(context);
+    final accounts = await _apiService.getSavedAccounts();
+    final activeToken = await _apiService.getToken();
+    if (!mounted) return;
+
+    await showModalBottomSheet(
+      context: context,
+      backgroundColor: tokens.bgSurface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(18)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 14, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                'Akun Tersimpan',
+                style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+              ),
+              const SizedBox(height: 10),
+              if (accounts.isEmpty)
+                Padding(
+                  padding: const EdgeInsets.symmetric(vertical: 8),
+                  child: Text('Belum ada akun lain tersimpan.', style: TextStyle(color: tokens.textMuted)),
+                )
+              else
+                ...accounts.map((acc) {
+                  final token = (acc['token'] ?? '').toString();
+                  final isCurrent = token == activeToken;
+                  return ListTile(
+                    dense: true,
+                    contentPadding: EdgeInsets.zero,
+                    leading: CircleAvatar(
+                      radius: 18,
+                      backgroundColor: tokens.primarySoft,
+                      child: Text(
+                        ((acc['name'] ?? '?').toString().isNotEmpty
+                            ? acc['name'].toString()[0].toUpperCase()
+                            : '?'),
+                        style: TextStyle(fontWeight: FontWeight.w700, color: tokens.primary),
+                      ),
+                    ),
+                    title: Text(
+                      (acc['name'] ?? '').toString(),
+                      style: TextStyle(fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                    ),
+                    subtitle: Text(
+                      (acc['email'] ?? '').toString(),
+                      style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                    ),
+                    trailing: isCurrent
+                        ? Icon(Icons.check_circle_rounded, color: tokens.primary, size: 20)
+                        : TextButton(
+                            onPressed: () async {
+                              Navigator.pop(ctx);
+                              await _apiService.switchAccount(token);
+                              if (!mounted) return;
+                              Navigator.of(context).pushAndRemoveUntil(
+                                MaterialPageRoute(builder: (_) => const MainScreen()),
+                                (route) => false,
+                              );
+                            },
+                            child: const Text('Pilih'),
+                          ),
+                  );
+                }),
+              const SizedBox(height: 8),
+              OutlinedButton.icon(
+                onPressed: () {
+                  Navigator.pop(ctx);
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(builder: (_) => const LoginScreen(isAddingAccount: true)),
+                  );
+                },
+                icon: const Icon(Icons.person_add_alt_1_outlined, size: 18),
+                label: const Text('Tambah Akun Lain'),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -290,10 +382,83 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     onTap: () => Navigator.push(context, MaterialPageRoute(builder: (_) => const HaidHistoryScreen())),
                   ),
                 ],
+                Divider(height: 1, color: tokens.borderSubtle),
+                ListTile(
+                  leading: Icon(Icons.switch_account_outlined, color: tokens.primary),
+                  title: Text('Ganti / Tambah Akun', style: TextStyle(color: tokens.textPrimary)),
+                  subtitle: Text('Multi-akun berbasis token', style: TextStyle(fontSize: 12, color: tokens.textMuted)),
+                  trailing: Icon(Icons.chevron_right, color: tokens.textMuted),
+                  onTap: _showAccountSwitcher,
+                ),
               ],
             ),
           ),
-          const SizedBox(height: 20),
+          const SizedBox(height: 16),
+          Text(
+            'Pengaturan Tampilan',
+            style: TextStyle(
+              fontSize: 13,
+              fontWeight: FontWeight.w700,
+              color: tokens.textSecondary,
+            ),
+          ),
+          const SizedBox(height: 8),
+          AppCard(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      children: [
+                        Icon(Icons.dark_mode_outlined, size: 18, color: tokens.primary),
+                        const SizedBox(width: 10),
+                        Text(
+                          'Mode Gelap',
+                          style: TextStyle(fontSize: 13.5, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                        ),
+                      ],
+                    ),
+                    Switch(
+                      value: themeController.isDark,
+                      activeColor: tokens.primary,
+                      onChanged: (val) => themeController.setDarkMode(val),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  'Tema Warna',
+                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textSecondary),
+                ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: AppColorTheme.values.map((t) {
+                    final selected = themeController.colorTheme == t;
+                    final swatch = AppTheme.tokensFor(t, false).primary;
+                    return ChoiceChip(
+                      label: Text(t.label),
+                      selected: selected,
+                      visualDensity: VisualDensity.compact,
+                      avatar: CircleAvatar(backgroundColor: swatch, radius: 6),
+                      selectedColor: tokens.primarySoft,
+                      labelStyle: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? tokens.primary : tokens.textSecondary,
+                      ),
+                      side: BorderSide(color: selected ? tokens.primary : tokens.borderColor),
+                      onSelected: (_) => themeController.setColorTheme(t),
+                    );
+                  }).toList(),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 16),
           ElevatedButton.icon(
             onPressed: () {
               showDialog(

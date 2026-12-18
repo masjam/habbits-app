@@ -178,6 +178,20 @@ class _VouchersScreenState extends State<VouchersScreen> {
                                     ),
                                   ],
                                 ),
+                              ] else if (currentVoucher['is_redeemed'] == true &&
+                                  (currentVoucher['converted_to_rfid'] == true ||
+                                      (currentVoucher['notes']?.toString().toLowerCase().contains('rfid') ?? false))) ...[
+                                const SizedBox(height: 12),
+                                SizedBox(
+                                  width: double.infinity,
+                                  child: OutlinedButton(
+                                    onPressed: _submitting
+                                        ? null
+                                        : () => _handleAction(
+                                            () => _api.revertVoucherFromRfid(currentVoucher['id'] as int)),
+                                    child: const Text('Batalkan Transfer ke Saldo RFID'),
+                                  ),
+                                ),
                               ],
                             ],
                           ),

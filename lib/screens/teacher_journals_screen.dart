@@ -2,6 +2,11 @@ import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_badge.dart';
+import '../widgets/app_card.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_skeleton.dart';
+import '../widgets/app_toast.dart';
 
 class TeacherJournalsScreen extends StatefulWidget {
   const TeacherJournalsScreen({super.key});
@@ -29,6 +34,30 @@ class _TeacherJournalsScreenState extends State<TeacherJournalsScreen> {
       _items = (res?['data']?['data'] as List?) ?? [];
       _loading = false;
     });
+  }
+
+  Future<void> _deleteItem(int id) async {
+    final confirm = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('Hapus Jurnal?'),
+        content: const Text('Jurnal yang dihapus tidak dapat dikembalikan.'),
+        actions: [
+          TextButton(onPressed: () => Navigator.pop(ctx, false), child: const Text('Batal')),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: TextButton.styleFrom(foregroundColor: Colors.red),
+            child: const Text('Hapus'),
+          ),
+        ],
+      ),
+    );
+    if (confirm != true) return;
+    final res = await _api.deleteTeacherJournal(id);
+    if (!mounted) return;
+    final ok = res['success'] == true;
+    AppToast.show(context, (res['message'] ?? '').toString(), isSuccess: ok, isError: !ok);
+    if (ok) _load();
   }
 
   Future<void> _showCreateDialog() async {
@@ -77,8 +106,9 @@ class _TeacherJournalsScreenState extends State<TeacherJournalsScreen> {
               });
               if (res['success'] == true && ctx.mounted) Navigator.pop(ctx);
               if (!mounted) return;
-              ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] ?? '')));
-              if (res['success'] == true) _load();
+              final ok = res['success'] == true;
+              AppToast.show(context, (res['message'] ?? '').toString(), isSuccess: ok, isError: !ok);
+              if (ok) _load();
             },
             child: const Text('Simpan'),
           ),
@@ -94,48 +124,70 @@ class _TeacherJournalsScreenState extends State<TeacherJournalsScreen> {
     return Scaffold(
       backgroundColor: tokens.bgBase,
       appBar: AppBar(title: const Text('Jurnal Harian Guru')),
-      floatingActionButton: FloatingActionButton.extended(
+      floatingActionButton: FloatingActionButton(
         onPressed: _showCreateDialog,
         backgroundColor: tokens.primary,
         foregroundColor: Colors.white,
-        icon: const Icon(Icons.add),
-        label: const Text('Isi Jurnal'),
+        child: const Icon(Icons.add),
       ),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.primary))
+          ? ListView(
+              padding: const EdgeInsets.all(14),
+              children: const [
+                AppSkeletonCard(lines: 3),
+                SizedBox(height: 10),
+                AppSkeletonCard(lines: 3),
+              ],
+            )
           : _items.isEmpty
-              ? Center(child: Text('Belum ada jurnal.', style: TextStyle(color: tokens.textMuted)))
+              ? AppEmptyState(
+                  title: 'Belum Ada Jurnal',
+                  message: 'Tekan tombol + untuk mencatat jurnal mengajar hari ini.',
+                  icon: Icons.edit_note_rounded,
+                  actionLabel: 'Tambah Jurnal',
+                  onAction: _showCreateDialog,
+                )
               : RefreshIndicator(
                   onRefresh: _load,
                   color: tokens.primary,
-                  child: ListView.builder(
-                    padding: const EdgeInsets.fromLTRB(16, 16, 16, 88),
+                  child: ListView.separated(
+                    padding: const EdgeInsets.fromLTRB(14, 14, 14, 80),
                     itemCount: _items.length,
+                    separatorBuilder: (_, __) => const SizedBox(height: 8),
                     itemBuilder: (context, index) {
                       final j = _items[index] as Map<String, dynamic>;
-                      return Container(
-                        margin: const EdgeInsets.only(bottom: 10),
-                        padding: const EdgeInsets.all(14),
-                        decoration: BoxDecoration(
-                          color: tokens.bgSurface,
-                          borderRadius: BorderRadius.circular(14),
-                          border: Border.all(color: tokens.borderSubtle),
-                        ),
+                      final id = (j['id'] as num?)?.toInt();
+                      return AppCard(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Row(
-                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
                               children: [
-                                Text(
-                                  '${j['subject'] ?? '-'} • ${j['class_name'] ?? '-'}',
-                                  style: TextStyle(fontWeight: FontWeight.w700, color: tokens.primary),
+                                Expanded(
+                                  child: Text(
+                                    '${j['subject'] ?? '-'} • ${j['class_name'] ?? '-'}',
+                                    style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13.5, color: tokens.textPrimary),
+                                  ),
                                 ),
-                                Text(j['date']?.toString() ?? '', style: TextStyle(fontSize: 12, color: tokens.textMuted)),
+                                AppBadge('${j['date'] ?? ''}', variant: AppBadgeVariant.primary),
+                                if (id != null)
+                                  IconButton(
+                                    visualDensity: VisualDensity.compact,
+                                    icon: Icon(Icons.delete_outline_rounded, size: 18, color: tokens.danger),
+                                    onPressed: () => _deleteItem(id),
+                                  ),
                               ],
                             ),
-                            const SizedBox(height: 6),
-                            Text(j['material']?.toString() ?? '-', style: TextStyle(color: tokens.textPrimary)),
+                            const SizedBox(height: 4),
+                            Text(
+                              j['material']?.toString() ?? '-',
+                              style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
+                            ),
+                            const SizedBox(height: 4),
+                            Text(
+                              'Jam ${j['time_start'] ?? '-'}–${j['time_end'] ?? '-'}',
+                              style: TextStyle(fontSize: 11.5, color: tokens.textMuted),
+                            ),
                           ],
                         ),
                       );

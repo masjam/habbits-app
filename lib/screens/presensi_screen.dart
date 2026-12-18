@@ -5,6 +5,11 @@ import 'package:image_picker/image_picker.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../theme/app_theme.dart';
+import '../widgets/app_badge.dart';
+import '../widgets/app_card.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_skeleton.dart';
+import '../widgets/app_toast.dart';
 
 class PresensiScreen extends StatefulWidget {
   const PresensiScreen({super.key});
@@ -36,16 +41,36 @@ class _PresensiScreenState extends State<PresensiScreen> {
     });
   }
 
+  bool get _gpsEnabled {
+    final modes = _data?['attendance_modes'];
+    if (modes is Map && modes.containsKey('gps')) {
+      return modes['gps'] == true;
+    }
+    return true;
+  }
+
+  String _activeAltModesLabel() {
+    final modes = (_data?['attendance_modes'] as Map?) ?? const {};
+    final active = <String>[];
+    if (modes['rfid'] == true) active.add('RFID');
+    if (modes['fingerprint'] == true) active.add('Fingerprint');
+    return active.isEmpty ? 'metode lain yang aktif' : active.join(' / ');
+  }
+
   Future<Position?> _getLocation() async {
+    final enabled = await Geolocator.isLocationServiceEnabled();
+    if (!enabled) {
+      if (mounted) AppToast.show(context, 'Layanan GPS perangkat tidak aktif.', isError: true);
+      return null;
+    }
+
     var permission = await Geolocator.checkPermission();
     if (permission == LocationPermission.denied) {
       permission = await Geolocator.requestPermission();
     }
     if (permission == LocationPermission.denied || permission == LocationPermission.deniedForever) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(content: Text('Izin lokasi diperlukan untuk presensi.'), backgroundColor: Colors.red),
-        );
+        AppToast.show(context, 'Izin lokasi diperlukan untuk presensi GPS.', isError: true);
       }
       return null;
     }
@@ -65,6 +90,10 @@ class _PresensiScreenState extends State<PresensiScreen> {
   }
 
   Future<void> _doCheckIn() async {
+    if (!_gpsEnabled) {
+      AppToast.show(context, 'Presensi GPS sedang dinonaktifkan oleh admin.', isError: true);
+      return;
+    }
     final notesCtrl = TextEditingController();
     final pos = await _getLocation();
     if (pos == null) return;
@@ -100,16 +129,16 @@ class _PresensiScreenState extends State<PresensiScreen> {
 
     if (!mounted) return;
     setState(() => _submitting = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(res['message'] ?? ''),
-        backgroundColor: res['success'] == true ? AppThemeTokens.of(context).primary : Colors.red,
-      ),
-    );
-    if (res['success'] == true) _load();
+    final ok = res['success'] == true;
+    AppToast.show(context, (res['message'] ?? '').toString(), isSuccess: ok, isError: !ok);
+    if (ok) _load();
   }
 
   Future<void> _doCheckOut() async {
+    if (!_gpsEnabled) {
+      AppToast.show(context, 'Presensi GPS sedang dinonaktifkan oleh admin.', isError: true);
+      return;
+    }
     final reasonCtrl = TextEditingController();
     final pos = await _getLocation();
     if (pos == null) return;
@@ -145,13 +174,9 @@ class _PresensiScreenState extends State<PresensiScreen> {
 
     if (!mounted) return;
     setState(() => _submitting = false);
-    ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(
-        content: Text(res['message'] ?? ''),
-        backgroundColor: res['success'] == true ? AppThemeTokens.of(context).primary : Colors.red,
-      ),
-    );
-    if (res['success'] == true) _load();
+    final ok = res['success'] == true;
+    AppToast.show(context, (res['message'] ?? '').toString(), isSuccess: ok, isError: !ok);
+    if (ok) _load();
   }
 
   Future<void> _showPermitDialog() async {
@@ -190,8 +215,9 @@ class _PresensiScreenState extends State<PresensiScreen> {
                 Navigator.pop(ctx);
                 final res = await _api.submitPermit(date: dateStr, status: status, notes: notesCtrl.text.trim());
                 if (!mounted) return;
-                ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text(res['message'] ?? '')));
-                if (res['success'] == true) _load();
+                final ok = res['success'] == true;
+                AppToast.show(context, (res['message'] ?? '').toString(), isSuccess: ok, isError: !ok);
+                if (ok) _load();
               },
               child: const Text('Ajukan'),
             ),
@@ -201,75 +227,119 @@ class _PresensiScreenState extends State<PresensiScreen> {
     );
   }
 
+  (String, AppBadgeVariant) _statusBadge(String? status) => switch (status) {
+        'hadir' => ('Hadir', AppBadgeVariant.success),
+        'terlambat' => ('Terlambat', AppBadgeVariant.warning),
+        'dinas_luar' => ('Dinas Luar', AppBadgeVariant.info),
+        'izin' => ('Izin', AppBadgeVariant.neutral),
+        'sakit' => ('Sakit', AppBadgeVariant.danger),
+        _ => (status ?? '-', AppBadgeVariant.neutral),
+      };
+
   @override
   Widget build(BuildContext context) {
     final tokens = AppThemeTokens.of(context);
     final today = _data?['todayAttendance'] as Map<String, dynamic>?;
     final history = (_data?['monthlyAttendances'] as List?) ?? [];
+    final gpsOn = _gpsEnabled;
 
     return Scaffold(
       backgroundColor: tokens.bgBase,
       appBar: AppBar(title: const Text('Presensi Pegawai')),
       body: _loading
-          ? Center(child: CircularProgressIndicator(color: tokens.primary))
+          ? ListView(
+              padding: const EdgeInsets.all(14),
+              children: const [
+                AppSkeletonCard(lines: 3),
+                SizedBox(height: 10),
+                AppSkeletonCard(lines: 3),
+              ],
+            )
           : _data == null
-              ? Center(child: ElevatedButton(onPressed: _load, child: const Text('Coba Lagi')))
+              ? AppErrorState(message: 'Gagal memuat data presensi.', onRetry: _load)
               : RefreshIndicator(
                   onRefresh: _load,
                   color: tokens.primary,
                   child: ListView(
-                    padding: const EdgeInsets.all(16),
+                    padding: const EdgeInsets.all(14),
                     children: [
-                      Container(
-                        padding: const EdgeInsets.all(16),
-                        decoration: BoxDecoration(
-                          color: tokens.primarySoft,
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(color: tokens.borderColor),
+                      if (!gpsOn) ...[
+                        AppCard(
+                          color: tokens.warning.withOpacity(0.12),
+                          borderColor: tokens.warning.withOpacity(0.4),
+                          child: Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Icon(Icons.location_disabled_rounded, size: 18, color: tokens.warning),
+                              const SizedBox(width: 10),
+                              Expanded(
+                                child: Text(
+                                  'Presensi GPS dinonaktifkan pada pengaturan server. Gunakan ${_activeAltModesLabel()} untuk absen masuk/pulang.',
+                                  style: TextStyle(fontSize: 12, fontWeight: FontWeight.w600, color: tokens.textPrimary),
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
+                        const SizedBox(height: 10),
+                      ],
+                      AppCard(
+                        color: tokens.primarySoft,
+                        borderColor: tokens.borderColor,
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              _data!['serverDate']?.toString() ?? 'Hari Ini',
-                              style: TextStyle(fontWeight: FontWeight.w700, color: tokens.primary),
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: [
+                                Text(
+                                  _data!['serverDate']?.toString() ?? 'Hari Ini',
+                                  style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: tokens.primary),
+                                ),
+                                AppBadge(
+                                  gpsOn ? 'GPS Aktif' : 'GPS Nonaktif',
+                                  variant: gpsOn ? AppBadgeVariant.success : AppBadgeVariant.warning,
+                                ),
+                              ],
                             ),
                             const SizedBox(height: 8),
                             Row(
                               children: [
                                 Expanded(
                                   child: Text('Masuk: ${today?['time_in'] ?? '--:--'}',
-                                      style: TextStyle(fontWeight: FontWeight.w600, color: tokens.textPrimary)),
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary)),
                                 ),
                                 Expanded(
                                   child: Text('Pulang: ${today?['time_out'] ?? '--:--'}',
-                                      style: TextStyle(fontWeight: FontWeight.w600, color: tokens.textPrimary)),
+                                      style: TextStyle(fontSize: 13, fontWeight: FontWeight.w600, color: tokens.textPrimary)),
                                 ),
                               ],
                             ),
-                            const SizedBox(height: 14),
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: _submitting || today?['time_in'] != null ? null : _doCheckIn,
-                                    icon: const Icon(Icons.login_rounded, size: 18),
-                                    label: const Text('Masuk'),
+                            const SizedBox(height: 12),
+                            if (gpsOn) ...[
+                              Row(
+                                children: [
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: _submitting || today?['time_in'] != null ? null : _doCheckIn,
+                                      icon: const Icon(Icons.login_rounded, size: 16),
+                                      label: const Text('Masuk'),
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 10),
-                                Expanded(
-                                  child: ElevatedButton.icon(
-                                    onPressed: _submitting || today?['time_in'] == null || today?['time_out'] != null
-                                        ? null
-                                        : _doCheckOut,
-                                    icon: const Icon(Icons.logout_rounded, size: 18),
-                                    label: const Text('Pulang'),
+                                  const SizedBox(width: 8),
+                                  Expanded(
+                                    child: ElevatedButton.icon(
+                                      onPressed: _submitting || today?['time_in'] == null || today?['time_out'] != null
+                                          ? null
+                                          : _doCheckOut,
+                                      icon: const Icon(Icons.logout_rounded, size: 16),
+                                      label: const Text('Pulang'),
+                                    ),
                                   ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 8),
+                                ],
+                              ),
+                              const SizedBox(height: 8),
+                            ],
                             SizedBox(
                               width: double.infinity,
                               child: OutlinedButton(
@@ -280,27 +350,53 @@ class _PresensiScreenState extends State<PresensiScreen> {
                           ],
                         ),
                       ),
-                      const SizedBox(height: 18),
-                      Text('Riwayat Bulan Ini',
-                          style: TextStyle(fontSize: 15.5, fontWeight: FontWeight.w700, color: tokens.textPrimary)),
+                      const SizedBox(height: 16),
+                      Text(
+                        'Riwayat Bulan Ini',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700, color: tokens.textPrimary),
+                      ),
                       const SizedBox(height: 8),
-                      ...history.map((a) => Container(
-                            margin: const EdgeInsets.only(bottom: 8),
-                            decoration: BoxDecoration(
-                              color: tokens.bgSurface,
-                              borderRadius: BorderRadius.circular(14),
-                              border: Border.all(color: tokens.borderSubtle),
-                            ),
-                            child: ListTile(
-                              title: Text(a['date']?.toString() ?? '-',
-                                  style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
-                              subtitle: Text(
-                                'Masuk: ${a['time_in'] ?? '-'} • Pulang: ${a['time_out'] ?? '-'}',
-                                style: TextStyle(fontSize: 12.5, color: tokens.textSecondary),
-                              ),
-                              trailing: Chip(label: Text(a['status']?.toString() ?? '-')),
-                            ),
-                          )),
+                      if (history.isEmpty)
+                        const AppEmptyState(
+                          title: 'Belum Ada Presensi',
+                          message: 'Belum ada catatan presensi di bulan ini.',
+                          icon: Icons.fingerprint_rounded,
+                        )
+                      else
+                        for (final a in history) ...[
+                          Builder(
+                            builder: (_) {
+                              final (label, variant) = _statusBadge(a['status']?.toString());
+                              return Padding(
+                                padding: const EdgeInsets.only(bottom: 8),
+                                child: AppCard(
+                                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+                                  child: Row(
+                                    children: [
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment: CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              a['date']?.toString() ?? '-',
+                                              style: TextStyle(fontWeight: FontWeight.w700, fontSize: 13, color: tokens.textPrimary),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              'Masuk: ${a['time_in'] ?? '-'} • Pulang: ${a['time_out'] ?? '-'}',
+                                              style: TextStyle(fontSize: 11.5, color: tokens.textSecondary),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      AppBadge(label, variant: variant),
+                                    ],
+                                  ),
+                                ),
+                              );
+                            },
+                          ),
+                        ],
                     ],
                   ),
                 ),

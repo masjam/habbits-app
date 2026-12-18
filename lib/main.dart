@@ -52,13 +52,14 @@ class _SplashScreenState extends State<SplashScreen> {
   }
 
   Future<void> _checkAuthStatus() async {
-    await Future.delayed(const Duration(milliseconds: 1400));
-    final token = await _apiService.getToken();
+    await Future.delayed(const Duration(milliseconds: 900));
+    final status = await _apiService.verifySession();
 
     if (!mounted) return;
+    final goHome = status == SessionStatus.valid || status == SessionStatus.offline;
     Navigator.of(context).pushReplacement(
       MaterialPageRoute(
-        builder: (_) => token != null ? const MainScreen() : const LoginScreen(),
+        builder: (_) => goHome ? const MainScreen() : const LoginScreen(),
       ),
     );
   }

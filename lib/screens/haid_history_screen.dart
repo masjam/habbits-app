@@ -1,6 +1,10 @@
 import 'package:flutter/material.dart';
 import 'package:intl/intl.dart';
 import '../services/api_service.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_card.dart';
+import '../widgets/app_empty_state.dart';
+import '../widgets/app_skeleton.dart';
 
 class HaidHistoryScreen extends StatefulWidget {
   const HaidHistoryScreen({super.key});
@@ -53,16 +57,24 @@ class _HaidHistoryScreenState extends State<HaidHistoryScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Riwayat Haid'),
-        backgroundColor: Colors.pink.shade400,
-        foregroundColor: Colors.white,
-      ),
+      appBar: AppBar(title: const Text('Riwayat Haid')),
       body: _isLoading
-          ? Center(child: CircularProgressIndicator(color: Colors.pink.shade400))
+          ? ListView(
+              padding: const EdgeInsets.all(16),
+              children: const [
+                AppSkeletonCard(lines: 2),
+                SizedBox(height: 12),
+                AppSkeletonCard(lines: 2),
+              ],
+            )
           : _historyLogs.isEmpty
-              ? const Center(child: Text('Belum ada catatan riwayat haid', style: TextStyle(color: Colors.grey)))
+              ? const AppEmptyState(
+                  title: 'Belum Ada Catatan',
+                  message: 'Belum ada catatan riwayat haid yang tersimpan.',
+                  icon: Icons.water_drop_outlined,
+                )
               : ListView.builder(
                   padding: const EdgeInsets.all(16),
                   itemCount: _historyLogs.length,
@@ -70,28 +82,29 @@ class _HaidHistoryScreenState extends State<HaidHistoryScreen> {
                     final log = _historyLogs[index];
                     final start = DateTime.tryParse(log['waktu_mulai'] ?? '');
                     final end = log['waktu_selesai'] != null ? DateTime.tryParse(log['waktu_selesai']) : null;
-                    
+
                     final startStr = start != null ? DateFormat('dd MMM yyyy').format(start) : '-';
                     final endStr = end != null ? DateFormat('dd MMM yyyy').format(end) : 'Sedang berlangsung';
 
-                    return Card(
-                      margin: const EdgeInsets.only(bottom: 12),
-                      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                      elevation: 1,
-                      child: ListTile(
-                        leading: CircleAvatar(
-                          backgroundColor: Colors.pink.shade50,
-                          child: Icon(Icons.water_drop, color: Colors.pink.shade400),
-                        ),
-                        title: Text('$startStr  -  $endStr', style: const TextStyle(fontWeight: FontWeight.w600)),
-                        subtitle: Text(
-                          end != null && start != null 
-                              ? '${end.difference(start).inDays + 1} hari' 
-                              : 'Berlangsung',
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.edit, color: Colors.grey),
-                          onPressed: () => _editLog(log),
+                    return Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: AppCard(
+                        padding: EdgeInsets.zero,
+                        child: ListTile(
+                          leading: CircleAvatar(
+                            backgroundColor: tokens.primarySoft,
+                            child: Icon(Icons.water_drop, color: tokens.primary),
+                          ),
+                          title: Text('$startStr  -  $endStr', style: const TextStyle(fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            end != null && start != null
+                                ? '${end.difference(start).inDays + 1} hari'
+                                : 'Berlangsung',
+                          ),
+                          trailing: IconButton(
+                            icon: Icon(Icons.edit, color: tokens.textMuted),
+                            onPressed: () => _editLog(log),
+                          ),
                         ),
                       ),
                     );

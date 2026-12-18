@@ -3,9 +3,13 @@ import 'package:intl/intl.dart';
 import '../services/api_service.dart';
 import '../models/habit.dart';
 import '../models/habit_log.dart';
+import '../theme/app_theme.dart';
+import '../widgets/app_toast.dart';
 
 class FormHabitScreen extends StatefulWidget {
-  const FormHabitScreen({super.key});
+  const FormHabitScreen({super.key, this.initialDate});
+
+  final DateTime? initialDate;
 
   @override
   State<FormHabitScreen> createState() => _FormHabitScreenState();
@@ -29,7 +33,7 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
   @override
   void initState() {
     super.initState();
-    _selectedDate = DateTime.now();
+    _selectedDate = widget.initialDate ?? DateTime.now();
     _fetchForm();
   }
 
@@ -105,19 +109,20 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
   }
 
   Future<void> _selectDate(BuildContext context) async {
+    final tokens = AppThemeTokens.of(context);
+    final now = DateTime.now();
+    final minDate = now.day < 6
+        ? DateTime(now.year, now.month - 1, 1)
+        : DateTime(now.year, now.month, 1);
     final DateTime? picked = await showDatePicker(
       context: context,
-      initialDate: _selectedDate,
-      firstDate: DateTime(2020),
-      lastDate: DateTime.now(),
+      initialDate: _selectedDate.isBefore(minDate) ? now : _selectedDate,
+      firstDate: minDate,
+      lastDate: now,
       builder: (context, child) {
         return Theme(
           data: Theme.of(context).copyWith(
-            colorScheme: const ColorScheme.light(
-              primary: Colors.teal,
-              onPrimary: Colors.white,
-              onSurface: Colors.black,
-            ),
+            colorScheme: Theme.of(context).colorScheme.copyWith(primary: tokens.primary),
           ),
           child: child!,
         );
@@ -150,45 +155,33 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
     if (mounted) {
       setState(() => _isSubmitting = false);
       if (success) {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Berhasil menyimpan catatan habit!'), 
-            backgroundColor: Colors.teal,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        AppToast.show(context, 'Berhasil menyimpan catatan habit!', isSuccess: true);
         Navigator.pop(context, true); // Kembali dan beri sinyal refresh
       } else {
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-            content: Text('Gagal menyimpan catatan'), 
-            backgroundColor: Colors.red,
-            behavior: SnackBarBehavior.floating,
-          ),
-        );
+        AppToast.show(context, 'Gagal menyimpan catatan', isError: true);
       }
     }
   }
 
   InputDecoration _customInputDecoration(String label, {String? suffix}) {
+    final tokens = AppThemeTokens.of(context);
     return InputDecoration(
       labelText: label,
-      labelStyle: const TextStyle(color: Colors.grey),
       suffixText: suffix,
       filled: true,
-      fillColor: Colors.grey.shade50,
+      fillColor: tokens.bgCardSubtle,
       contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: Colors.grey.shade300),
+        borderSide: BorderSide(color: tokens.borderColor),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: BorderSide(color: Colors.grey.shade300),
+        borderSide: BorderSide(color: tokens.borderColor),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: Colors.teal, width: 2),
+        borderSide: BorderSide(color: tokens.primary, width: 2),
       ),
     );
   }
@@ -505,6 +498,70 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
     );
   }
 
+  Widget _buildFieldHadistOrBuku(Habit habit) {
+    final tokens = AppThemeTokens.of(context);
+    final habitId = habit.id;
+    final details = _formData[habitId]!['details'] as Map<String, dynamic>;
+    final isBuku = habit.template == 'buku';
+    final int val = _formData[habitId]!['nilai_input'] ?? 0;
+    final bool isChecked = val == 1 || (int.tryParse((details['durasi'] ?? '0').toString()) ?? 0) > 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Container(
+          decoration: BoxDecoration(
+            color: isChecked ? tokens.primarySoft : tokens.bgCardSubtle,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: isChecked ? tokens.primary : tokens.borderSubtle),
+          ),
+          child: SwitchListTile(
+            title: Text(
+              isChecked ? 'Sudah Membaca' : 'Belum Membaca',
+              style: TextStyle(
+                color: isChecked ? tokens.primary : tokens.textSecondary,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            value: isChecked,
+            activeColor: tokens.primary,
+            onChanged: (value) {
+              setState(() {
+                _formData[habitId]!['nilai_input'] = value ? 1 : 0;
+              });
+            },
+          ),
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: (details[isBuku ? 'judul' : 'keterangan'] ?? '').toString(),
+          decoration: _customInputDecoration(
+            isBuku ? 'Judul Buku' : 'Kitab / Hadits yang Dibaca',
+          ),
+          onChanged: (text) {
+            details[isBuku ? 'judul' : 'keterangan'] = text;
+            if (text.trim().isNotEmpty && (_formData[habitId]!['nilai_input'] ?? 0) == 0) {
+              _formData[habitId]!['nilai_input'] = 1;
+            }
+          },
+        ),
+        const SizedBox(height: 12),
+        TextFormField(
+          initialValue: (details['durasi'] ?? '').toString(),
+          keyboardType: TextInputType.number,
+          decoration: _customInputDecoration('Durasi Baca (opsional)', suffix: 'menit'),
+          onChanged: (text) {
+            final numVal = int.tryParse(text) ?? 0;
+            details['durasi'] = numVal;
+            if (numVal > 0) {
+              _formData[habitId]!['nilai_input'] = 1;
+            }
+          },
+        ),
+      ],
+    );
+  }
+
   IconData _getIconForTemplate(String? template) {
     switch (template) {
       case 'sholat_wajib': return Icons.mosque;
@@ -512,6 +569,8 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
       case 'quran': return Icons.menu_book;
       case 'tahajud': return Icons.nights_stay;
       case 'dhuha': return Icons.wb_sunny;
+      case 'hadist': return Icons.auto_stories_outlined;
+      case 'buku': return Icons.menu_book_outlined;
       default: return Icons.task_alt;
     }
   }
@@ -534,6 +593,10 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
       case 'dhuha':
       case 'integer':
         inputWidget = _buildFieldCounter(habit.id, 'Jumlah/Sesi');
+        break;
+      case 'hadist':
+      case 'buku':
+        inputWidget = _buildFieldHadistOrBuku(habit);
         break;
       default:
         inputWidget = _buildFieldBoolean(habit.id);
@@ -604,15 +667,12 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final tokens = AppThemeTokens.of(context);
     final dateStr = DateFormat('dd MMMM yyyy').format(_selectedDate);
 
     return Scaffold(
-      backgroundColor: const Color(0xFFF8FAFC),
       appBar: AppBar(
         title: const Text('Isi Habit Harian', style: TextStyle(fontWeight: FontWeight.w600)),
-        backgroundColor: Colors.teal,
-        foregroundColor: Colors.white,
-        elevation: 0,
         centerTitle: true,
       ),
       body: Column(
@@ -620,16 +680,14 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
           // Header Date Picker
           Container(
             width: double.infinity,
-            color: Colors.teal,
-            padding: const EdgeInsets.only(left: 16, right: 16, bottom: 20),
+            color: tokens.bgSurface,
+            padding: const EdgeInsets.fromLTRB(16, 8, 16, 16),
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 16),
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: tokens.bgCardSubtle,
                 borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, 4)),
-                ],
+                border: Border.all(color: tokens.borderSubtle),
               ),
               child: Row(
                 mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -638,16 +696,16 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
                     children: [
                       Container(
                         padding: const EdgeInsets.all(8),
-                        decoration: BoxDecoration(color: Colors.teal.shade50, borderRadius: BorderRadius.circular(8)),
-                        child: const Icon(Icons.calendar_month, color: Colors.teal, size: 20),
+                        decoration: BoxDecoration(color: tokens.primarySoft, borderRadius: BorderRadius.circular(8)),
+                        child: Icon(Icons.calendar_month, color: tokens.primary, size: 20),
                       ),
                       const SizedBox(width: 12),
                       Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text('Tanggal', style: TextStyle(fontSize: 12, color: Colors.grey.shade600)),
+                          Text('Tanggal', style: TextStyle(fontSize: 12, color: tokens.textSecondary)),
                           const SizedBox(height: 2),
-                          Text(dateStr, style: const TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: Color(0xFF2C3E50))),
+                          Text(dateStr, style: TextStyle(fontWeight: FontWeight.bold, fontSize: 15, color: tokens.textPrimary)),
                         ],
                       ),
                     ],
@@ -655,8 +713,8 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
                   OutlinedButton(
                     onPressed: () => _selectDate(context),
                     style: OutlinedButton.styleFrom(
-                      foregroundColor: Colors.teal,
-                      side: const BorderSide(color: Colors.teal),
+                      foregroundColor: tokens.primary,
+                      side: BorderSide(color: tokens.primary),
                       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
                       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
                       minimumSize: Size.zero,
@@ -670,15 +728,15 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
           
           Expanded(
             child: _isLoading
-                ? const Center(child: CircularProgressIndicator(color: Colors.teal))
+                ? Center(child: CircularProgressIndicator(color: tokens.primary))
                 : _habits.isEmpty
                     ? Center(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
                           children: [
-                            Icon(Icons.event_busy, size: 64, color: Colors.grey.shade300),
+                            Icon(Icons.event_busy, size: 64, color: tokens.textMuted),
                             const SizedBox(height: 16),
-                            Text('Tidak ada form habit untuk tanggal ini', style: TextStyle(color: Colors.grey.shade600, fontSize: 16)),
+                            Text('Tidak ada form habit untuk tanggal ini', style: TextStyle(color: tokens.textSecondary, fontSize: 16)),
                           ],
                         ),
                       )
@@ -701,14 +759,14 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
                                     constraints: const BoxConstraints(minWidth: 70, minHeight: 85),
                                     padding: const EdgeInsets.all(8),
                                     decoration: BoxDecoration(
-                                      color: isSelected ? Colors.teal.shade50 : Colors.white,
+                                      color: isSelected ? tokens.primarySoft : tokens.bgSurface,
                                       borderRadius: BorderRadius.circular(12),
-                                      border: Border.all(color: isSelected ? Colors.teal : Colors.grey.shade200, width: isSelected ? 1.5 : 1),
+                                      border: Border.all(color: isSelected ? tokens.primary : tokens.borderSubtle, width: isSelected ? 1.5 : 1),
                                     ),
                                     child: Column(
                                       mainAxisAlignment: MainAxisAlignment.center,
                                       children: [
-                                        Icon(_getIconForTemplate(habit.template), color: isSelected ? Colors.teal : Colors.grey.shade400, size: 24),
+                                        Icon(_getIconForTemplate(habit.template), color: isSelected ? tokens.primary : tokens.textMuted, size: 24),
                                         const SizedBox(height: 6),
                                         Text(
                                           habit.title, 
@@ -718,7 +776,7 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
                                           style: TextStyle(
                                             fontSize: 10, 
                                             fontWeight: isSelected ? FontWeight.bold : FontWeight.normal, 
-                                            color: isSelected ? Colors.teal.shade800 : Colors.grey.shade600
+                                            color: isSelected ? tokens.primary : tokens.textSecondary
                                           )
                                         ),
                                       ],
@@ -747,20 +805,11 @@ class _FormHabitScreenState extends State<FormHabitScreen> {
               width: double.infinity,
               padding: const EdgeInsets.all(16),
               decoration: BoxDecoration(
-                color: Colors.white,
-                boxShadow: [
-                  BoxShadow(color: Colors.black.withOpacity(0.05), blurRadius: 10, offset: const Offset(0, -4)),
-                ],
+                color: tokens.bgSurface,
+                border: Border(top: BorderSide(color: tokens.borderSubtle)),
               ),
               child: ElevatedButton(
                 onPressed: _isSubmitting ? null : _submit,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: Colors.teal,
-                  foregroundColor: Colors.white,
-                  padding: const EdgeInsets.symmetric(vertical: 16),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-                  elevation: 0,
-                ),
                 child: _isSubmitting
                     ? const SizedBox(height: 24, width: 24, child: CircularProgressIndicator(color: Colors.white, strokeWidth: 2.5))
                     : const Text('Simpan Catatan', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
