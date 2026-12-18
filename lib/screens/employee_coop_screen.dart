@@ -224,7 +224,7 @@ class _EmployeeCoopScreenState extends State<EmployeeCoopScreen> with SingleTick
                             children: [
                               Text(o['order_number']?.toString() ?? '#${o['id']}',
                                   style: TextStyle(fontWeight: FontWeight.w700, color: tokens.textPrimary)),
-                              AppBadge(label: (o['status'] ?? '-').toString(), color: tokens.primary),
+                              AppBadge((o['status'] ?? '-').toString(), variant: AppBadgeVariant.primary),
                             ],
                           ),
                           const SizedBox(height: 4),
@@ -237,7 +237,7 @@ class _EmployeeCoopScreenState extends State<EmployeeCoopScreen> with SingleTick
                                   ? null
                                   : () async {
                                       final res = await _api.postJson('/pegawai/koperasi/orders/${o['id']}/cancel');
-                                      if (!mounted) return;
+                                      if (!context.mounted) return;
                                       AppToast.show(context, res['message']?.toString() ?? 'Dibatalkan',
                                           isError: res['success'] != true);
                                       if (res['success'] == true) _load();

@@ -204,7 +204,7 @@ class _AdminModuleScreenState extends State<AdminModuleScreen> {
                             ),
                           ),
                           if (item['status'] != null)
-                            AppBadge(label: item['status'].toString(), color: tokens.primary),
+                            AppBadge(item['status'].toString(), variant: AppBadgeVariant.primary),
                         ],
                       ),
                       const SizedBox(height: 4),

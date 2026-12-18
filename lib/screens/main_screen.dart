@@ -81,12 +81,18 @@ class _MainScreenState extends State<MainScreen> with WidgetsBindingObserver {
         title: Row(
           children: [
             Container(
-              padding: const EdgeInsets.all(6),
+              padding: const EdgeInsets.all(4),
               decoration: BoxDecoration(
                 color: tokens.primarySoft,
-                borderRadius: BorderRadius.circular(9),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: tokens.borderSubtle),
               ),
-              child: Icon(Icons.verified_user_rounded, size: 18, color: tokens.primary),
+              child: Image.asset(
+                'assets/images/logo.png',
+                width: 24,
+                height: 24,
+                fit: BoxFit.contain,
+              ),
             ),
             const SizedBox(width: 10),
             Column(

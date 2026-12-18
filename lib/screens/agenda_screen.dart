@@ -144,8 +144,8 @@ class _AgendaScreenState extends State<AgendaScreen> {
                           ),
                           if (a['status'] != null)
                             AppBadge(
-                              label: a['status'].toString(),
-                              color: a['status'] == 'published' ? tokens.success : tokens.warning,
+                              a['status'].toString(),
+                              variant: a['status'] == 'published' ? AppBadgeVariant.success : AppBadgeVariant.warning,
                             ),
                         ],
                       ),

@@ -256,7 +256,7 @@ class _KoperasiFullScreenState extends State<KoperasiFullScreen> with SingleTick
                                         children: [
                                           Text(o['order_number']?.toString() ?? '#${o['id']}',
                                               style: const TextStyle(fontWeight: FontWeight.w700)),
-                                          AppBadge(label: (o['status'] ?? '-').toString(), color: tokens.primary),
+                                          AppBadge((o['status'] ?? '-').toString(), variant: AppBadgeVariant.primary),
                                         ],
                                       ),
                                       const SizedBox(height: 6),
@@ -300,8 +300,10 @@ class _KoperasiFullScreenState extends State<KoperasiFullScreen> with SingleTick
                                     children: [
                                       Text('${v['voucher_code'] ?? '-'} • ${v['user']?['name'] ?? ''}'),
                                       AppBadge(
-                                        label: v['is_redeemed'] == true ? 'Ditukar' : 'Aktif',
-                                        color: v['is_redeemed'] == true ? tokens.textMuted : tokens.success,
+                                        v['is_redeemed'] == true ? 'Ditukar' : 'Aktif',
+                                        variant: v['is_redeemed'] == true
+                                            ? AppBadgeVariant.neutral
+                                            : AppBadgeVariant.success,
                                       ),
                                     ],
                                   ),
