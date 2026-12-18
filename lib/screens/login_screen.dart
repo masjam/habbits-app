@@ -121,7 +121,7 @@ class _LoginScreenState extends State<LoginScreen> {
                   ),
                 Center(
                   child: SingleChildScrollView(
-                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 24),
+                    padding: const EdgeInsets.fromLTRB(20, 64, 20, 24),
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 420),
                       child: Column(
